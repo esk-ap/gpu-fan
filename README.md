@@ -61,7 +61,9 @@ Python-скрипт на Linux-хосте снимает температуры 
    включается аварийный режим — вентилятор переводится на максимум (80 %) до получения
    следующей корректной строки. Битые строки игнорируются и не сбрасывают таймаут.
 10. Каждые 10 секунд ([`STATUS_LOG_INTERVAL_MS`](fan_pwm_control/fan_pwm_control.ino:31))
-   Arduino отправляет в Serial строку вида `STATUS temperature=35.00C fan_power=30.00%`.
+   Arduino отправляет в Serial строку вида
+   `STATUS temperature=38.00C avg_temperature=38.00C fan_power=36.00%`,
+   где `avg_temperature` — средняя температура за последние 10 секунд.
    Скрипт [`send_temperature.py`](send_temperature.py:1) читает её и записывает в лог
    как `INFO Arduino: STATUS ...`.
 

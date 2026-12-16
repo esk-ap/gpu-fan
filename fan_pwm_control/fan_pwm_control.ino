@@ -291,8 +291,19 @@ void loop() {
 
   if (now - lastStatusLogMs >= STATUS_LOG_INTERVAL_MS) {
     lastStatusLogMs = now;
+
+    float averageTemperature = lastMaxTemperature;
+    if (hasPreviousWindowAverage) {
+      averageTemperature = previousWindowAverageTemperature;
+    } else if (windowTemperatureCount > 0) {
+      averageTemperature =
+          windowTemperatureSum / (float)windowTemperatureCount;
+    }
+
     Serial.print(F("STATUS temperature="));
     Serial.print(lastMaxTemperature, 2);
+    Serial.print(F("C avg_temperature="));
+    Serial.print(averageTemperature, 2);
     Serial.print(F("C fan_power="));
     Serial.print(currentFanPercent, 2);
     Serial.println(F("%"));
