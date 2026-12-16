@@ -20,6 +20,9 @@ const float TEMP_LOW_C = 30.0f;               // 20% fan at and below 30 C
 const float TEMP_HIGH_C = 60.0f;              // maximum fan power at and above 60 C
 const float FAN_MIN_PERCENT = 20.0f;
 const float FAN_MAX_PERCENT = 70.0f;          // maximum fan power limit
+const float FAN_BOOST_THRESHOLD_PERCENT = 30.0f; // boost only while power is below 30%
+const float FAN_BOOST_STEP_PERCENT = 5.0f;    // increase by 5% on a temperature plateau
+const unsigned long TEMP_PLATEAU_WINDOW_MS = 10000UL; // 10 second measurement window
 const unsigned long MESSAGE_TIMEOUT_MS = 5000UL;
 
 const size_t LINE_BUFFER_SIZE = 128;
@@ -31,6 +34,12 @@ bool lineOverflow = false;
 float lastMaxTemperature = TEMP_LOW_C;
 unsigned long lastMessageMs = 0;
 bool emergencyMode = false;
+
+float currentFanPercent = FAN_MIN_PERCENT;
+float adaptiveFanFloorPercent = FAN_MIN_PERCENT;
+float windowStartTemperature = TEMP_LOW_C;
+unsigned long windowStartMs = 0;
+bool temperatureWindowActive = false;
 
 uint16_t percentToDuty(float percent) {
   if (percent < 0.0f) {
@@ -44,6 +53,17 @@ uint16_t percentToDuty(float percent) {
 
 void setFanPercent(float percent) {
   Timer1.pwm(FAN_PWM_PIN, percentToDuty(percent));
+}
+
+void applyFanPercent(float percent) {
+  if (percent < 0.0f) {
+    percent = 0.0f;
+  }
+  if (percent > 100.0f) {
+    percent = 100.0f;
+  }
+  currentFanPercent = percent;
+  setFanPercent(percent);
 }
 
 float fanPercentForTemperature(float temperature) {
@@ -112,7 +132,36 @@ void handleTemperatureLine(char *line) {
   lastMaxTemperature = maxTemperature;
   lastMessageMs = millis();
   emergencyMode = false;
-  setFanPercent(fanPercentForTemperature(lastMaxTemperature));
+
+  unsigned long now = millis();
+  if (!temperatureWindowActive) {
+    temperatureWindowActive = true;
+    windowStartTemperature = maxTemperature;
+    windowStartMs = now;
+  } else if (now - windowStartMs >= TEMP_PLATEAU_WINDOW_MS) {
+    // If temperature has not decreased over a 10 second window and the fan
+    // power is still below 30%, raise the fan floor by 5% and measure again.
+    if (maxTemperature >= windowStartTemperature &&
+        currentFanPercent < FAN_BOOST_THRESHOLD_PERCENT) {
+      float boostedPercent = currentFanPercent + FAN_BOOST_STEP_PERCENT;
+      if (boostedPercent > 100.0f) {
+        boostedPercent = 100.0f;
+      }
+      if (boostedPercent > adaptiveFanFloorPercent) {
+        adaptiveFanFloorPercent = boostedPercent;
+      }
+    }
+    windowStartTemperature = maxTemperature;
+    windowStartMs = now;
+  }
+
+  float targetPercent = fanPercentForTemperature(maxTemperature);
+  if (adaptiveFanFloorPercent > targetPercent) {
+    targetPercent = adaptiveFanFloorPercent;
+  }
+  if (targetPercent != currentFanPercent) {
+    applyFanPercent(targetPercent);
+  }
 }
 
 void readSerialLines() {
@@ -150,7 +199,12 @@ void setup() {
   lastMaxTemperature = TEMP_LOW_C;
   lastMessageMs = millis();
   emergencyMode = false;
-  setFanPercent(FAN_MIN_PERCENT);
+  currentFanPercent = FAN_MIN_PERCENT;
+  adaptiveFanFloorPercent = FAN_MIN_PERCENT;
+  windowStartTemperature = TEMP_LOW_C;
+  windowStartMs = millis();
+  temperatureWindowActive = false;
+  applyFanPercent(FAN_MIN_PERCENT);
 }
 
 void loop() {
@@ -158,6 +212,6 @@ void loop() {
 
   if (!emergencyMode && (millis() - lastMessageMs >= MESSAGE_TIMEOUT_MS)) {
     emergencyMode = true;
-    setFanPercent(FAN_MAX_PERCENT);
+    applyFanPercent(FAN_MAX_PERCENT);
   }
 }
