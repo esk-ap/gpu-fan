@@ -22,6 +22,7 @@ const float FAN_MIN_PERCENT = 20.0f;
 const float FAN_MAX_PERCENT = 70.0f;          // maximum fan power limit
 const float FAN_BOOST_THRESHOLD_PERCENT = 40.0f; // boost only while power is below 40%
 const float FAN_BOOST_STEP_PERCENT = 5.0f;    // increase by 5% on a temperature plateau
+const float TEMP_NOISE_TOLERANCE_C = 1.0f;    // ignore +/-1 C quantization noise
 const unsigned long TEMP_PLATEAU_WINDOW_MS = 10000UL; // 10 second measurement window
 const unsigned long MESSAGE_TIMEOUT_MS = 5000UL;
 const unsigned long STATUS_LOG_INTERVAL_MS = 10000UL; // status output every 10 seconds
@@ -143,7 +144,10 @@ void handleTemperatureLine(char *line) {
   } else if (now - windowStartMs >= TEMP_PLATEAU_WINDOW_MS) {
     // If temperature has not decreased over a 10 second window and the fan
     // power is still below 40%, raise the fan floor by 5% and measure again.
-    if (maxTemperature >= windowStartTemperature &&
+    // A 1 C difference is treated as measurement noise, not a decrease.
+    bool temperatureDecreased =
+        maxTemperature + TEMP_NOISE_TOLERANCE_C < windowStartTemperature;
+    if (!temperatureDecreased &&
         currentFanPercent < FAN_BOOST_THRESHOLD_PERCENT) {
       float boostedPercent = currentFanPercent + FAN_BOOST_STEP_PERCENT;
       if (boostedPercent > 100.0f) {
