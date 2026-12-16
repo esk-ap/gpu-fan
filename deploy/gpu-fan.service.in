@@ -1,0 +1,23 @@
+[Unit]
+Description=NVIDIA GPU temperature sender to Arduino fan controller
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Root is used so the service can write /var/log/gpu-fan.log and access /dev/ttyUSB*.
+User=root
+WorkingDirectory=@PROJECT_DIR@
+ExecStart=@PYTHON_BIN@ @PYTHON_SCRIPT@
+Environment=PYTHONUNBUFFERED=1
+Environment=GPU_FAN_LOG_FILE=/var/log/gpu-fan.log
+Environment=GPU_FAN_LOG_LEVEL=INFO
+Restart=always
+RestartSec=2
+KillSignal=SIGINT
+TimeoutStopSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
