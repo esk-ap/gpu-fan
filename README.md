@@ -63,8 +63,9 @@ Python-скрипт на Linux-хосте снимает температуры 
 ### Arduino
 
 - Плата Arduino Uno/Nano (или совместимая с ATmega328P);
-- библиотека **TimerOne** (менеджер библиотек Arduino IDE);
-- USB-Serial конвертер CH340.
+- библиотека **TimerOne**;
+- USB-Serial конвертер CH340;
+- `arduino-cli` для компиляции и прошивки платы с сервера (или Arduino IDE).
 
 ## Схема подключения
 
@@ -79,10 +80,104 @@ Python-скрипт на Linux-хосте снимает температуры 
 
 ## Прошивка Arduino
 
-1. Установите в Arduino IDE библиотеку `TimerOne` (Sketch → Include Library → Manage Libraries).
-2. Откройте [`fan_pwm_control/fan_pwm_control.ino`](fan_pwm_control/fan_pwm_control.ino:1).
-3. Выберите плату (Arduino Uno/Nano) и порт CH340.
-4. Прошейте плату.
+Скетч [`fan_pwm_control/fan_pwm_control.ino`](fan_pwm_control/fan_pwm_control.ino:1)
+можно скомпилировать и загрузить прямо на Linux-сервере с помощью `arduino-cli`.
+
+### 1. Установка arduino-cli
+
+Если `arduino-cli` ещё не установлен:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh \
+  | sudo BINDIR=/usr/local/bin sh
+```
+
+Проверьте установку:
+
+```bash
+arduino-cli version
+```
+
+### 2. Установка ядра Arduino AVR и библиотеки TimerOne
+
+```bash
+arduino-cli core update-index
+arduino-cli core install arduino:avr
+arduino-cli lib install TimerOne
+```
+
+Проверка установленных пакетов:
+
+```bash
+arduino-cli core list
+arduino-cli lib list
+```
+
+В списке должны присутствовать ядро `arduino:avr` и библиотека `TimerOne`.
+
+### 3. Компиляция скетча
+
+Выполните из корня проекта:
+
+```bash
+arduino-cli compile --fqbn arduino:avr:uno fan_pwm_control
+```
+
+Для Arduino Nano:
+
+```bash
+arduino-cli compile --fqbn arduino:avr:nano fan_pwm_control
+
+# Для Nano с китайским клоном и старым загрузчиком
+arduino-cli compile --fqbn arduino:avr:nano:cpu=atmega328old fan_pwm_control
+```
+
+### 4. Прошивка платы
+
+Перед загрузкой остановите systemd-сервис, чтобы он не занимал Serial-порт
+(если сервис ещё не установлен, ошибку можно игнорировать):
+
+```bash
+sudo systemctl stop gpu-fan 2>/dev/null || true
+```
+
+Определите порт Arduino с CH340:
+
+```bash
+ls -l /dev/ttyUSB*
+arduino-cli board list
+```
+
+Загрузите прошивку в порт `/dev/ttyUSB0`:
+
+```bash
+arduino-cli upload -p /dev/ttyUSB0 --fqbn arduino:avr:uno fan_pwm_control
+```
+
+Для Arduino Nano:
+
+```bash
+arduino-cli upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano fan_pwm_control
+
+# Для Nano со старым загрузчиком
+arduino-cli upload -p /dev/ttyUSB0 --fqbn arduino:avr:nano:cpu=atmega328old fan_pwm_control
+```
+
+После прошивки запустите сервис снова:
+
+```bash
+sudo systemctl start gpu-fan
+```
+
+Если `arduino-cli upload` не может открыть порт из-за прав доступа, добавьте
+пользователя в группу `dialout` и перезайдите в систему:
+
+```bash
+sudo usermod -aG dialout "$USER"
+```
+
+Также можно прошить плату из Arduino IDE: установите библиотеку `TimerOne`
+через менеджер библиотек, откройте скетч, выберите плату Uno/Nano и порт CH340.
 
 ## Ручной запуск на хосте
 
@@ -168,3 +263,5 @@ sudo ./deploy/uninstall.sh
 | Вентилятор всегда на максимуме | Arduino не получает корректные строки дольше 5 с (аварийный режим). Проверьте порт, скорость `baud`, кабель и лог. |
 | Вентилятор не реагирует | Проверьте подключение пина D9, общую землю и подачу питания вентилятора. |
 | Нет прав на `/dev/ttyUSB0` или `/var/log/gpu-fan.log` | Запускайте сервис от `root` или выдайте права пользователю на устройство и файл лога. |
+| `avrdude: ser_open(): can't open device "/dev/ttyUSB0"` | Остановите сервис `gpu-fan`, проверьте порт и добавьте пользователя в группу `dialout`. |
+| `stk500_recv(): programmer is not responding` | Для Nano выберите правильный загрузчик (`cpu=atmega328old`) или проверьте порт/кабель. |
