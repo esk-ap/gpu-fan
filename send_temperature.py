@@ -120,6 +120,28 @@ def find_arduino_port() -> str:
     return unique_matches[0]
 
 
+def drain_serial_output(
+    port: serial.Serial, rx_buffer: bytearray, logger: logging.Logger
+) -> None:
+    """Read Arduino status lines from the serial port and write them to the log."""
+    waiting = port.in_waiting
+    if waiting:
+        rx_buffer.extend(port.read(waiting))
+
+    while True:
+        newline = rx_buffer.find(b"\n")
+        if newline < 0:
+            break
+        raw_line = bytes(rx_buffer[:newline])
+        del rx_buffer[: newline + 1]
+        line = raw_line.decode("ascii", errors="replace").strip()
+        if line:
+            logger.info("Arduino: %s", line)
+
+    if len(rx_buffer) > 4096:
+        rx_buffer.clear()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=(
@@ -159,6 +181,7 @@ def main() -> None:
 
     port = None
     port_name = args.port
+    rx_buffer = bytearray()
     next_send = time.monotonic()
 
     try:
@@ -173,6 +196,7 @@ def main() -> None:
                         port_name = find_arduino_port()
                         logger.info("Detected Arduino on %s", port_name)
                     port = serial.Serial(port_name, args.baud, timeout=0)
+                    rx_buffer.clear()
                     logger.info(
                         "Opened serial port %s at %d baud", port_name, args.baud
                     )
@@ -182,6 +206,21 @@ def main() -> None:
                         port_name = None
                     next_send = time.monotonic() + args.interval
                     continue
+
+            try:
+                drain_serial_output(port, rx_buffer, logger)
+            except (OSError, serial.SerialException) as exc:
+                logger.error("Serial read failed on %s: %s", port_name, exc)
+                try:
+                    port.close()
+                except OSError:
+                    pass
+                port = None
+                rx_buffer.clear()
+                if args.port is None:
+                    port_name = None
+                next_send = time.monotonic() + args.interval
+                continue
 
             try:
                 payload = read_gpu_temperatures()
@@ -201,6 +240,7 @@ def main() -> None:
                     except OSError:
                         pass
                     port = None
+                    rx_buffer.clear()
                     if args.port is None:
                         port_name = None
 

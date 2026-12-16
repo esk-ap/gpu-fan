@@ -10,7 +10,7 @@ Python-скрипт на Linux-хосте снимает температуры 
 
 | Файл | Назначение |
 |------|------------|
-| [`send_temperature.py`](send_temperature.py:1) | Хостовая утилита: опрос `nvidia-smi`, автоопределение порта CH340 и отправка температур строками CSV |
+| [`send_temperature.py`](send_temperature.py:1) | Хостовая утилита: опрос `nvidia-smi`, автоопределение порта CH340, отправка температур строками CSV и логирование статуса Arduino |
 | [`fan_pwm_control/fan_pwm_control.ino`](fan_pwm_control/fan_pwm_control.ino:1) | Прошивка Arduino: парсинг температур, расчёт ШИМ 25 кГц, адаптивное повышение мощности, аварийный режим |
 | [`deploy/gpu-fan.service.in`](deploy/gpu-fan.service.in:1) | Шаблон systemd-юнита для запуска утилиты как сервиса |
 | [`deploy/install.sh`](deploy/install.sh:1) | Установка и запуск systemd-сервиса (от `root`) |
@@ -27,7 +27,7 @@ Python-скрипт на Linux-хосте снимает температуры 
    входящие символы до `\r`/`\n`, разбирает CSV-строку, проверяет каждое значение
    и берёт **максимальную** температуру (самый горячий GPU).
 4. Максимальная температура преобразуется в процент мощности вентилятора
-   ([`fanPercentForTemperature()`](fan_pwm_control/fan_pwm_control.ino:69)):
+   ([`fanPercentForTemperature()`](fan_pwm_control/fan_pwm_control.ino:71)):
 
    | Температура | Мощность вентилятора |
    |-------------|----------------------|
@@ -42,10 +42,14 @@ Python-скрипт на Linux-хосте снимает температуры 
    снижаться или мощность не достигнет порога 30 %. Повышенное значение сохраняется
    как нижняя граница мощности, а кривая может поднять её ещё выше при росте температуры.
 6. ШИМ-сигнал 25 кГц формируется таймером Timer1 на пине **D9** через библиотеку
-   `TimerOne` ([`setup()`](fan_pwm_control/fan_pwm_control.ino:193)).
+   `TimerOne` ([`setup()`](fan_pwm_control/fan_pwm_control.ino:195)).
 7. Если сообщения не поступают более **5 секунд** ([`MESSAGE_TIMEOUT_MS`](fan_pwm_control/fan_pwm_control.ino:26)),
    включается аварийный режим — вентилятор переводится на максимум (70 %) до получения
    следующей корректной строки. Битые строки игнорируются и не сбрасывают таймаут.
+8. Каждые 10 секунд ([`STATUS_LOG_INTERVAL_MS`](fan_pwm_control/fan_pwm_control.ino:27))
+   Arduino отправляет в Serial строку вида `STATUS temperature=35.00C fan_power=28.33%`.
+   Скрипт [`send_temperature.py`](send_temperature.py:1) читает её и записывает в лог
+   как `INFO Arduino: STATUS ...`.
 
 Автоопределение порта на хосте ориентируется на USB-конвертер CH340
 `VID:PID = 1a86:7523` ([`CH340_VID`](send_temperature.py:21), [`CH340_PID`](send_temperature.py:22)).

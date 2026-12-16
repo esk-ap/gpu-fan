@@ -24,6 +24,7 @@ const float FAN_BOOST_THRESHOLD_PERCENT = 30.0f; // boost only while power is be
 const float FAN_BOOST_STEP_PERCENT = 5.0f;    // increase by 5% on a temperature plateau
 const unsigned long TEMP_PLATEAU_WINDOW_MS = 10000UL; // 10 second measurement window
 const unsigned long MESSAGE_TIMEOUT_MS = 5000UL;
+const unsigned long STATUS_LOG_INTERVAL_MS = 10000UL; // status output every 10 seconds
 
 const size_t LINE_BUFFER_SIZE = 128;
 
@@ -40,6 +41,7 @@ float adaptiveFanFloorPercent = FAN_MIN_PERCENT;
 float windowStartTemperature = TEMP_LOW_C;
 unsigned long windowStartMs = 0;
 bool temperatureWindowActive = false;
+unsigned long lastStatusLogMs = 0;
 
 uint16_t percentToDuty(float percent) {
   if (percent < 0.0f) {
@@ -204,13 +206,25 @@ void setup() {
   windowStartTemperature = TEMP_LOW_C;
   windowStartMs = millis();
   temperatureWindowActive = false;
+  lastStatusLogMs = millis();
   applyFanPercent(FAN_MIN_PERCENT);
 }
 
 void loop() {
   readSerialLines();
 
-  if (!emergencyMode && (millis() - lastMessageMs >= MESSAGE_TIMEOUT_MS)) {
+  unsigned long now = millis();
+
+  if (now - lastStatusLogMs >= STATUS_LOG_INTERVAL_MS) {
+    lastStatusLogMs = now;
+    Serial.print(F("STATUS temperature="));
+    Serial.print(lastMaxTemperature, 2);
+    Serial.print(F("C fan_power="));
+    Serial.print(currentFanPercent, 2);
+    Serial.println(F("%"));
+  }
+
+  if (!emergencyMode && (now - lastMessageMs >= MESSAGE_TIMEOUT_MS)) {
     emergencyMode = true;
     applyFanPercent(FAN_MAX_PERCENT);
   }
