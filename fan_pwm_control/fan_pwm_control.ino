@@ -17,7 +17,7 @@ const unsigned long FAN_PWM_PERIOD_US = 40UL; // 40 us = 25 kHz
 const uint16_t FAN_PWM_MAX_DUTY = 1023;       // TimerOne duty range: 0..1023
 
 const float TEMP_LOW_C = 30.0f;               // 20% fan at and below 30 C
-const float TEMP_HIGH_C = 60.0f;              // maximum fan power at and above 60 C
+const float TEMP_HIGH_C = 80.0f;              // maximum fan power at and above 80 C
 const float FAN_MIN_PERCENT = 20.0f;
 const float FAN_MAX_PERCENT = 80.0f;          // maximum fan power limit
 const float FAN_DECREASE_DELAY_MIN_TEMP_C = 50.0f; // delay reductions above 50 C
