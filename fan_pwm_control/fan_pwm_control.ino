@@ -20,7 +20,7 @@ const float TEMP_LOW_C = 30.0f;               // 20% fan at and below 30 C
 const float TEMP_HIGH_C = 60.0f;              // maximum fan power at and above 60 C
 const float FAN_MIN_PERCENT = 20.0f;
 const float FAN_MAX_PERCENT = 70.0f;          // maximum fan power limit
-const float FAN_BOOST_THRESHOLD_PERCENT = 30.0f; // boost only while power is below 30%
+const float FAN_BOOST_THRESHOLD_PERCENT = 40.0f; // boost only while power is below 40%
 const float FAN_BOOST_STEP_PERCENT = 5.0f;    // increase by 5% on a temperature plateau
 const unsigned long TEMP_PLATEAU_WINDOW_MS = 10000UL; // 10 second measurement window
 const unsigned long MESSAGE_TIMEOUT_MS = 5000UL;
@@ -142,7 +142,7 @@ void handleTemperatureLine(char *line) {
     windowStartMs = now;
   } else if (now - windowStartMs >= TEMP_PLATEAU_WINDOW_MS) {
     // If temperature has not decreased over a 10 second window and the fan
-    // power is still below 30%, raise the fan floor by 5% and measure again.
+    // power is still below 40%, raise the fan floor by 5% and measure again.
     if (maxTemperature >= windowStartTemperature &&
         currentFanPercent < FAN_BOOST_THRESHOLD_PERCENT) {
       float boostedPercent = currentFanPercent + FAN_BOOST_STEP_PERCENT;
