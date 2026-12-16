@@ -20,6 +20,8 @@ const float TEMP_LOW_C = 30.0f;               // 20% fan at and below 30 C
 const float TEMP_HIGH_C = 60.0f;              // maximum fan power at and above 60 C
 const float FAN_MIN_PERCENT = 20.0f;
 const float FAN_MAX_PERCENT = 70.0f;          // maximum fan power limit
+const float FAN_DECREASE_DELAY_MIN_TEMP_C = 50.0f; // delay reductions above 50 C
+const unsigned long FAN_DECREASE_DELAY_MS = 10000UL; // hold power for 10 seconds
 const float FAN_BOOST_THRESHOLD_PERCENT = 40.0f; // boost only while power is below 40%
 const float FAN_BOOST_STEP_PERCENT = 5.0f;    // increase by 5% on a temperature plateau
 const float TEMP_NOISE_TOLERANCE_C = 1.0f;    // ignore +/-1 C quantization noise
@@ -43,6 +45,8 @@ float windowStartTemperature = TEMP_LOW_C;
 unsigned long windowStartMs = 0;
 bool temperatureWindowActive = false;
 unsigned long lastStatusLogMs = 0;
+bool decreaseDelayActive = false;
+unsigned long decreaseDelayStartMs = 0;
 
 uint16_t percentToDuty(float percent) {
   if (percent < 0.0f) {
@@ -165,8 +169,27 @@ void handleTemperatureLine(char *line) {
   if (adaptiveFanFloorPercent > targetPercent) {
     targetPercent = adaptiveFanFloorPercent;
   }
-  if (targetPercent != currentFanPercent) {
+
+  if (targetPercent > currentFanPercent) {
+    // Temperature increases are followed immediately and linearly.
     applyFanPercent(targetPercent);
+    decreaseDelayActive = false;
+  } else if (targetPercent < currentFanPercent) {
+    if (maxTemperature > FAN_DECREASE_DELAY_MIN_TEMP_C) {
+      // Above 50 C, hold the previous power for 10 seconds before reducing it.
+      if (!decreaseDelayActive) {
+        decreaseDelayActive = true;
+        decreaseDelayStartMs = now;
+      } else if (now - decreaseDelayStartMs >= FAN_DECREASE_DELAY_MS) {
+        applyFanPercent(targetPercent);
+        decreaseDelayActive = false;
+      }
+    } else {
+      applyFanPercent(targetPercent);
+      decreaseDelayActive = false;
+    }
+  } else {
+    decreaseDelayActive = false;
   }
 }
 
@@ -211,6 +234,8 @@ void setup() {
   windowStartMs = millis();
   temperatureWindowActive = false;
   lastStatusLogMs = millis();
+  decreaseDelayActive = false;
+  decreaseDelayStartMs = 0;
   applyFanPercent(FAN_MIN_PERCENT);
 }
 
