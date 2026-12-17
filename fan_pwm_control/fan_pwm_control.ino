@@ -21,7 +21,7 @@ const float TEMP_HIGH_C = 80.0f;              // maximum fan power at and above 
 const float FAN_MIN_PERCENT = 20.0f;
 const float FAN_MAX_PERCENT = 80.0f;          // maximum fan power limit
 const float FAN_DECREASE_DELAY_MIN_TEMP_C = 50.0f; // delay reductions above 50 C
-const unsigned long FAN_DECREASE_DELAY_MS = 10000UL; // hold power for 10 seconds
+const unsigned long FAN_DECREASE_DELAY_MS = 30000UL; // hold power for 30 seconds
 const float FAN_BOOST_THRESHOLD_PERCENT = 40.0f; // boost only while power is below 40%
 const float FAN_BOOST_STEP_PERCENT = 5.0f;    // increase by 5% on a temperature plateau
 const float TEMP_NOISE_TOLERANCE_C = 1.0f;    // ignore +/-1 C quantization noise
@@ -31,6 +31,7 @@ const unsigned long MESSAGE_TIMEOUT_MS = 5000UL;
 const unsigned long STATUS_LOG_INTERVAL_MS = 10000UL; // status output every 10 seconds
 
 const size_t LINE_BUFFER_SIZE = 128;
+const uint8_t TEMP_HISTORY_SIZE = 64;
 
 char lineBuffer[LINE_BUFFER_SIZE];
 size_t lineLength = 0;
@@ -42,16 +43,23 @@ bool emergencyMode = false;
 
 float currentFanPercent = FAN_MIN_PERCENT;
 float adaptiveFanFloorPercent = FAN_MIN_PERCENT;
-float windowStartTemperature = TEMP_LOW_C;
+float currentAverageTemperature = TEMP_LOW_C;
 unsigned long windowStartMs = 0;
 bool temperatureWindowActive = false;
-float windowTemperatureSum = 0.0f;
-unsigned int windowTemperatureCount = 0;
 float previousWindowAverageTemperature = 0.0f;
 bool hasPreviousWindowAverage = false;
 unsigned long lastStatusLogMs = 0;
 bool decreaseDelayActive = false;
 unsigned long decreaseDelayStartMs = 0;
+
+struct TemperatureSample {
+  unsigned long timeMs;
+  float temperature;
+};
+
+TemperatureSample temperatureHistory[TEMP_HISTORY_SIZE];
+uint8_t temperatureHistoryCount = 0;
+uint8_t temperatureHistoryNext = 0;
 
 uint16_t percentToDuty(float percent) {
   if (percent < 0.0f) {
@@ -135,6 +143,32 @@ bool parseTemperatures(char *line, float &maxTemperature) {
   return true;
 }
 
+float updateAverageTemperature(unsigned long now, float temperature) {
+  temperatureHistory[temperatureHistoryNext].timeMs = now;
+  temperatureHistory[temperatureHistoryNext].temperature = temperature;
+  temperatureHistoryNext++;
+  if (temperatureHistoryNext >= TEMP_HISTORY_SIZE) {
+    temperatureHistoryNext = 0;
+  }
+  if (temperatureHistoryCount < TEMP_HISTORY_SIZE) {
+    temperatureHistoryCount++;
+  }
+
+  float sum = 0.0f;
+  uint8_t count = 0;
+  for (uint8_t i = 0; i < temperatureHistoryCount; ++i) {
+    if (now - temperatureHistory[i].timeMs <= TEMP_PLATEAU_WINDOW_MS) {
+      sum += temperatureHistory[i].temperature;
+      count++;
+    }
+  }
+
+  if (count == 0) {
+    return temperature;
+  }
+  return sum / (float)count;
+}
+
 void handleTemperatureLine(char *line) {
   float maxTemperature;
   if (!parseTemperatures(line, maxTemperature)) {
@@ -146,28 +180,23 @@ void handleTemperatureLine(char *line) {
   emergencyMode = false;
 
   unsigned long now = millis();
+  currentAverageTemperature =
+      updateAverageTemperature(now, maxTemperature);
   bool averageBoostRequested = false;
 
   if (!temperatureWindowActive) {
     temperatureWindowActive = true;
-    windowStartTemperature = maxTemperature;
     windowStartMs = now;
-    windowTemperatureSum = maxTemperature;
-    windowTemperatureCount = 1;
   } else if (now - windowStartMs >= TEMP_PLATEAU_WINDOW_MS) {
-    // Average the temperature samples collected during the last 10 seconds.
-    float averageTemperature = maxTemperature;
-    if (windowTemperatureCount > 0) {
-      averageTemperature =
-          windowTemperatureSum / (float)windowTemperatureCount;
-    }
+    bool averageDecreased =
+        hasPreviousWindowAverage &&
+        (currentAverageTemperature + TEMP_NOISE_TOLERANCE_C <
+         previousWindowAverageTemperature);
 
-    // If temperature has not decreased over a 10 second window and the fan
-    // power is still below 40%, raise the fan floor by 5% and measure again.
+    // If the 10 second average has not decreased and the fan power is still
+    // below 40%, raise the fan floor by 5% and measure again.
     // A 1 C difference is treated as measurement noise, not a decrease.
-    bool temperatureDecreased =
-        maxTemperature + TEMP_NOISE_TOLERANCE_C < windowStartTemperature;
-    if (!temperatureDecreased &&
+    if (hasPreviousWindowAverage && !averageDecreased &&
         currentFanPercent < FAN_BOOST_THRESHOLD_PERCENT) {
       float boostedPercent = currentFanPercent + FAN_BOOST_STEP_PERCENT;
       if (boostedPercent > FAN_MAX_PERCENT) {
@@ -180,24 +209,17 @@ void handleTemperatureLine(char *line) {
 
     // A rise in the 10 second average by 3 C or more requests an extra 5%.
     if (hasPreviousWindowAverage &&
-        averageTemperature - previousWindowAverageTemperature >=
+        currentAverageTemperature - previousWindowAverageTemperature >=
             TEMP_AVERAGE_RISE_THRESHOLD_C) {
       averageBoostRequested = true;
     }
 
-    previousWindowAverageTemperature = averageTemperature;
+    previousWindowAverageTemperature = currentAverageTemperature;
     hasPreviousWindowAverage = true;
-
-    windowStartTemperature = maxTemperature;
     windowStartMs = now;
-    windowTemperatureSum = maxTemperature;
-    windowTemperatureCount = 1;
-  } else {
-    windowTemperatureSum += maxTemperature;
-    windowTemperatureCount++;
   }
 
-  float targetPercent = fanPercentForTemperature(maxTemperature);
+  float targetPercent = fanPercentForTemperature(currentAverageTemperature);
   if (adaptiveFanFloorPercent > targetPercent) {
     targetPercent = adaptiveFanFloorPercent;
   }
@@ -216,8 +238,8 @@ void handleTemperatureLine(char *line) {
     applyFanPercent(targetPercent);
     decreaseDelayActive = false;
   } else if (targetPercent < currentFanPercent) {
-    if (maxTemperature > FAN_DECREASE_DELAY_MIN_TEMP_C) {
-      // Above 50 C, hold the previous power for 10 seconds before reducing it.
+    if (currentAverageTemperature > FAN_DECREASE_DELAY_MIN_TEMP_C) {
+      // Above 50 C, hold the previous power for 30 seconds before reducing it.
       if (!decreaseDelayActive) {
         decreaseDelayActive = true;
         decreaseDelayStartMs = now;
@@ -271,13 +293,13 @@ void setup() {
   emergencyMode = false;
   currentFanPercent = FAN_MIN_PERCENT;
   adaptiveFanFloorPercent = FAN_MIN_PERCENT;
-  windowStartTemperature = TEMP_LOW_C;
+  currentAverageTemperature = TEMP_LOW_C;
   windowStartMs = millis();
   temperatureWindowActive = false;
-  windowTemperatureSum = 0.0f;
-  windowTemperatureCount = 0;
   previousWindowAverageTemperature = 0.0f;
   hasPreviousWindowAverage = false;
+  temperatureHistoryCount = 0;
+  temperatureHistoryNext = 0;
   lastStatusLogMs = millis();
   decreaseDelayActive = false;
   decreaseDelayStartMs = 0;
@@ -292,18 +314,10 @@ void loop() {
   if (now - lastStatusLogMs >= STATUS_LOG_INTERVAL_MS) {
     lastStatusLogMs = now;
 
-    float averageTemperature = lastMaxTemperature;
-    if (hasPreviousWindowAverage) {
-      averageTemperature = previousWindowAverageTemperature;
-    } else if (windowTemperatureCount > 0) {
-      averageTemperature =
-          windowTemperatureSum / (float)windowTemperatureCount;
-    }
-
     Serial.print(F("STATUS temperature="));
     Serial.print(lastMaxTemperature, 2);
     Serial.print(F("C avg_temperature="));
-    Serial.print(averageTemperature, 2);
+    Serial.print(currentAverageTemperature, 2);
     Serial.print(F("C fan_power="));
     Serial.print(currentFanPercent, 2);
     Serial.println(F("%"));
