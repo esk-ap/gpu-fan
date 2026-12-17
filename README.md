@@ -28,9 +28,9 @@ Python-скрипт на Linux-хосте снимает температуры 
    входящие символы до `\r`/`\n`, разбирает CSV-строку, проверяет каждое значение
    и берёт **максимальную** температуру (самый горячий GPU).
 4. Средняя температура за последнюю минуту
-   ([`TEMP_AVERAGE_WINDOW_MS`](fan_pwm_control/fan_pwm_control.ino:30) = 60 секунд,
+   ([`TEMP_AVERAGE_WINDOW_MS`](fan_pwm_control/fan_pwm_control.ino:31) = 60 секунд,
    скользящее окно по значениям максимальной температуры GPU) преобразуется в процент
-   мощности вентилятора ([`fanPercentForTemperature()`](fan_pwm_control/fan_pwm_control.ino:90)):
+   мощности вентилятора ([`fanPercentForTemperature()`](fan_pwm_control/fan_pwm_control.ino:93)):
 
    | Температура | Мощность вентилятора |
    |-------------|----------------------|
@@ -38,8 +38,12 @@ Python-скрипт на Linux-хосте снимает температуры 
    | от 30 °C до 80 °C | линейно от 20 % до 80 % |
    | ≥ 80 °C | 80 % |
 
+   Мощность пересчитывается только при изменении средней температуры более чем на
+   **1 °C** ([`TEMP_CONTROL_DEADBAND_C`](fan_pwm_control/fan_pwm_control.ino:29)).
+   При повышении или снижении средней температуры ровно на 1 °C мощность не меняется.
+
 5. Если текущая мощность вентилятора меньше **40 %** и средняя температура не снижается
-   в течение **10 секунд** ([`TEMP_PLATEAU_WINDOW_MS`](fan_pwm_control/fan_pwm_control.ino:29)),
+   в течение **10 секунд** ([`TEMP_PLATEAU_WINDOW_MS`](fan_pwm_control/fan_pwm_control.ino:30)),
    мощность увеличивается на **5 %** ([`FAN_BOOST_STEP_PERCENT`](fan_pwm_control/fan_pwm_control.ino:26)).
    Колебания средней температуры в пределах **1 °C** ([`TEMP_NOISE_TOLERANCE_C`](fan_pwm_control/fan_pwm_control.ino:27))
    считаются шумом измерения и не прерывают повышение мощности.
@@ -59,11 +63,11 @@ Python-скрипт на Linux-хосте снимает температуры 
    на **5 %** ([`FAN_BOOST_STEP_PERCENT`](fan_pwm_control/fan_pwm_control.ino:26)),
    но не выше 80 %.
 8. ШИМ-сигнал 25 кГц формируется таймером Timer1 на пине **D9** через библиотеку
-   `TimerOne` ([`setup()`](fan_pwm_control/fan_pwm_control.ino:286)).
-9. Если сообщения не поступают более **5 секунд** ([`MESSAGE_TIMEOUT_MS`](fan_pwm_control/fan_pwm_control.ino:31)),
+   `TimerOne` ([`setup()`](fan_pwm_control/fan_pwm_control.ino:298)).
+9. Если сообщения не поступают более **5 секунд** ([`MESSAGE_TIMEOUT_MS`](fan_pwm_control/fan_pwm_control.ino:32)),
    включается аварийный режим — вентилятор переводится на максимум (80 %) до получения
    следующей корректной строки. Битые строки игнорируются и не сбрасывают таймаут.
-10. Каждые 10 секунд ([`STATUS_LOG_INTERVAL_MS`](fan_pwm_control/fan_pwm_control.ino:32))
+10. Каждые 10 секунд ([`STATUS_LOG_INTERVAL_MS`](fan_pwm_control/fan_pwm_control.ino:33))
    Arduino отправляет в Serial строку вида
    `STATUS temperature=38.00C avg_temperature=38.00C fan_power=29.60%`,
    где `avg_temperature` — средняя температура за последнюю минуту.

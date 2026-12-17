@@ -26,6 +26,7 @@ const float FAN_BOOST_THRESHOLD_PERCENT = 40.0f; // boost only while power is be
 const float FAN_BOOST_STEP_PERCENT = 5.0f;    // increase by 5% on a temperature plateau
 const float TEMP_NOISE_TOLERANCE_C = 1.0f;    // ignore +/-1 C quantization noise
 const float TEMP_AVERAGE_RISE_THRESHOLD_C = 3.0f; // boost if 1 min average rises by 3 C
+const float TEMP_CONTROL_DEADBAND_C = 1.0f;    // ignore 1 C average temperature changes
 const unsigned long TEMP_PLATEAU_WINDOW_MS = 10000UL; // 10 second boost evaluation window
 const unsigned long TEMP_AVERAGE_WINDOW_MS = 60000UL; // 1 minute rolling average window
 const unsigned long MESSAGE_TIMEOUT_MS = 5000UL;
@@ -45,6 +46,8 @@ bool emergencyMode = false;
 float currentFanPercent = FAN_MIN_PERCENT;
 float adaptiveFanFloorPercent = FAN_MIN_PERCENT;
 float currentAverageTemperature = TEMP_LOW_C;
+float controlTemperature = TEMP_LOW_C;
+bool hasControlTemperature = false;
 unsigned long windowStartMs = 0;
 bool temperatureWindowActive = false;
 float previousWindowAverageTemperature = 0.0f;
@@ -183,6 +186,15 @@ void handleTemperatureLine(char *line) {
   unsigned long now = millis();
   currentAverageTemperature =
       updateAverageTemperature(now, maxTemperature);
+  if (!hasControlTemperature) {
+    controlTemperature = currentAverageTemperature;
+    hasControlTemperature = true;
+  } else if (currentAverageTemperature >
+                 controlTemperature + TEMP_CONTROL_DEADBAND_C ||
+             currentAverageTemperature <
+                 controlTemperature - TEMP_CONTROL_DEADBAND_C) {
+    controlTemperature = currentAverageTemperature;
+  }
   bool averageBoostRequested = false;
 
   if (!temperatureWindowActive) {
@@ -220,7 +232,7 @@ void handleTemperatureLine(char *line) {
     windowStartMs = now;
   }
 
-  float targetPercent = fanPercentForTemperature(currentAverageTemperature);
+  float targetPercent = fanPercentForTemperature(controlTemperature);
   if (adaptiveFanFloorPercent > targetPercent) {
     targetPercent = adaptiveFanFloorPercent;
   }
@@ -295,6 +307,8 @@ void setup() {
   currentFanPercent = FAN_MIN_PERCENT;
   adaptiveFanFloorPercent = FAN_MIN_PERCENT;
   currentAverageTemperature = TEMP_LOW_C;
+  controlTemperature = TEMP_LOW_C;
+  hasControlTemperature = false;
   windowStartMs = millis();
   temperatureWindowActive = false;
   previousWindowAverageTemperature = 0.0f;
