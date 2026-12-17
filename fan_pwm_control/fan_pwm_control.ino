@@ -25,13 +25,14 @@ const unsigned long FAN_DECREASE_DELAY_MS = 30000UL; // hold power for 30 second
 const float FAN_BOOST_THRESHOLD_PERCENT = 40.0f; // boost only while power is below 40%
 const float FAN_BOOST_STEP_PERCENT = 5.0f;    // increase by 5% on a temperature plateau
 const float TEMP_NOISE_TOLERANCE_C = 1.0f;    // ignore +/-1 C quantization noise
-const float TEMP_AVERAGE_RISE_THRESHOLD_C = 3.0f; // boost if 10 s average rises by 3 C
-const unsigned long TEMP_PLATEAU_WINDOW_MS = 10000UL; // 10 second measurement window
+const float TEMP_AVERAGE_RISE_THRESHOLD_C = 3.0f; // boost if 1 min average rises by 3 C
+const unsigned long TEMP_PLATEAU_WINDOW_MS = 10000UL; // 10 second boost evaluation window
+const unsigned long TEMP_AVERAGE_WINDOW_MS = 60000UL; // 1 minute rolling average window
 const unsigned long MESSAGE_TIMEOUT_MS = 5000UL;
 const unsigned long STATUS_LOG_INTERVAL_MS = 10000UL; // status output every 10 seconds
 
 const size_t LINE_BUFFER_SIZE = 128;
-const uint8_t TEMP_HISTORY_SIZE = 64;
+const uint8_t TEMP_HISTORY_SIZE = 128;
 
 char lineBuffer[LINE_BUFFER_SIZE];
 size_t lineLength = 0;
@@ -157,7 +158,7 @@ float updateAverageTemperature(unsigned long now, float temperature) {
   float sum = 0.0f;
   uint8_t count = 0;
   for (uint8_t i = 0; i < temperatureHistoryCount; ++i) {
-    if (now - temperatureHistory[i].timeMs <= TEMP_PLATEAU_WINDOW_MS) {
+    if (now - temperatureHistory[i].timeMs <= TEMP_AVERAGE_WINDOW_MS) {
       sum += temperatureHistory[i].temperature;
       count++;
     }
